@@ -1,0 +1,10 @@
+{
+  // Copilot kódkiegészítés ki, minden nyelvre
+  "github.copilot.enable": { "*": false },
+
+  // Copilot "next edit" javaslatok ki
+  "github.copilot.nextEditSuggestions.enabled": false,
+
+  // Minden szürke "ghost text" javaslat ki, más AI-bővítményé is
+  "editor.inlineSuggest.enabled": false
+}
