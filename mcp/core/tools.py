@@ -1,3 +1,4 @@
+# Bridges Claude tool calls to MCP clients: lists tools and executes them.
 import json
 from typing import Optional, Literal, List
 from mcp.types import CallToolResult, Tool, TextContent
@@ -5,10 +6,12 @@ from mcp_client import MCPClient
 from anthropic.types import Message, ToolResultBlockParam
 
 
+# Helpers that connect Claude tool calls to MCP clients
 class ToolManager:
     @classmethod
     async def get_all_tools(cls, clients: dict[str, MCPClient]) -> list[Tool]:
         """Gets all tools from the provided clients."""
+        # Convert each MCP tool into the schema format the Anthropic API expects
         tools = []
         for client in clients.values():
             tool_models = await client.list_tools()
@@ -16,7 +19,7 @@ class ToolManager:
                 {
                     "name": t.name,
                     "description": t.description,
-                    "input_schema": t.inputSchema,
+                    "input_schema": t.input_schema,
                 }
                 for t in tool_models
             ]
@@ -27,6 +30,7 @@ class ToolManager:
         cls, clients: list[MCPClient], tool_name: str
     ) -> Optional[MCPClient]:
         """Finds the first client that has the specified tool."""
+        # Look through the clients until one has this tool
         for client in clients:
             tools = await client.list_tools()
             tool = next((t for t in tools if t.name == tool_name), None)
@@ -54,6 +58,7 @@ class ToolManager:
         cls, clients: dict[str, MCPClient], message: Message
     ) -> List[ToolResultBlockParam]:
         """Executes a list of tool requests against the provided clients."""
+        # Pick the tool_use blocks out of Claude's response
         tool_requests = [
             block for block in message.content if block.type == "tool_use"
         ]
@@ -63,6 +68,7 @@ class ToolManager:
             tool_name = tool_request.name
             tool_input = tool_request.input
 
+            # Route the call to whichever server provides this tool
             client = await cls._find_client_with_tool(
                 list(clients.values()), tool_name
             )
@@ -81,6 +87,7 @@ class ToolManager:
                 items = []
                 if tool_output:
                     items = tool_output.content
+                # Keep only text content; the result is sent back to Claude as JSON
                 content_list = [
                     item.text for item in items if isinstance(item, TextContent)
                 ]
@@ -89,9 +96,10 @@ class ToolManager:
                     tool_use_id,
                     content_json,
                     "error"
-                    if tool_output and tool_output.isError
+                    if tool_output and tool_output.is_error
                     else "success",
                 )
+            # Report failures to Claude as an error result instead of crashing
             except Exception as e:
                 error_message = f"Error executing tool '{tool_name}': {e}"
                 print(error_message)
@@ -99,7 +107,7 @@ class ToolManager:
                     tool_use_id,
                     json.dumps({"error": error_message}),
                     "error"
-                    if tool_output and tool_output.isError
+                    if tool_output and tool_output.is_error
                     else "success",
                 )
 

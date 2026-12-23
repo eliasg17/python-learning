@@ -1,3 +1,4 @@
+# Chat for the CLI: adds @document mentions and /command prompts on top of Chat.
 from typing import List, Tuple
 from mcp.types import Prompt, PromptMessage
 from anthropic.types import MessageParam
@@ -7,6 +8,7 @@ from core.claude import Claude
 from mcp_client import MCPClient
 
 
+# Chat with CLI features: @document mentions and /command prompts
 class CliChat(Chat):
     def __init__(
         self,
@@ -21,9 +23,11 @@ class CliChat(Chat):
     async def list_prompts(self) -> list[Prompt]:
         return await self.doc_client.list_prompts()
 
+    # Doc ids come from the docs://documents resource
     async def list_docs_ids(self) -> list[str]:
         return await self.doc_client.read_resource("docs://documents")
 
+    # Read one document through its resource URI
     async def get_doc_content(self, doc_id: str) -> str:
         return await self.doc_client.read_resource(f"docs://documents/{doc_id}")
 
@@ -33,6 +37,7 @@ class CliChat(Chat):
         return await self.doc_client.get_prompt(command, {"doc_id": doc_id})
 
     async def _extract_resources(self, query: str) -> str:
+        # Collect words like @report.pdf, without the @
         mentions = [word[1:] for word in query.split() if word.startswith("@")]
 
         doc_ids = await self.list_docs_ids()
@@ -43,18 +48,21 @@ class CliChat(Chat):
                 content = await self.get_doc_content(doc_id)
                 mentioned_docs.append((doc_id, content))
 
+        # Wrap each mentioned document in <document> tags for the prompt
         return "".join(
             f'\n<document id="{doc_id}">\n{content}\n</document>\n'
             for doc_id, content in mentioned_docs
         )
 
     async def _process_command(self, query: str) -> bool:
+        # Only handle queries like "/summarize plan.md"
         if not query.startswith("/"):
             return False
 
         words = query.split()
         command = words[0].replace("/", "")
 
+        # Fetch the server's prompt for this command and doc
         messages = await self.doc_client.get_prompt(
             command, {"doc_id": words[1]}
         )
@@ -66,6 +74,7 @@ class CliChat(Chat):
         if await self._process_command(query):
             return
 
+        # Inline the mentioned docs so Claude needn't call a tool
         added_resources = await self._extract_resources(query)
 
         prompt = f"""
@@ -89,6 +98,7 @@ class CliChat(Chat):
         self.messages.append({"role": "user", "content": prompt})
 
 
+# Turn an MCP PromptMessage into an Anthropic message dict (text only)
 def convert_prompt_message_to_message_param(
     prompt_message: "PromptMessage",
 ) -> MessageParam:
@@ -135,6 +145,7 @@ def convert_prompt_message_to_message_param(
     return {"role": role, "content": ""}
 
 
+# Convert a whole list of MCP prompt messages
 def convert_prompt_messages_to_message_params(
     prompt_messages: List[PromptMessage],
 ) -> List[MessageParam]:

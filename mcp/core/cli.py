@@ -1,3 +1,4 @@
+# Terminal UI: prompt input with /command and @document autocompletion.
 from typing import List, Optional
 from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import Completer, Completion
@@ -11,6 +12,7 @@ from prompt_toolkit.buffer import Buffer
 from core.cli_chat import CliChat
 
 
+# Greyed-out hint that shows a command's argument name after "/command"
 class CommandAutoSuggest(AutoSuggest):
     def __init__(self, prompts: List):
         self.prompts = prompts
@@ -36,6 +38,7 @@ class CommandAutoSuggest(AutoSuggest):
         return None
 
 
+# Autocomplete for /commands and @document ids
 class UnifiedCompleter(Completer):
     def __init__(self):
         self.prompts = []
@@ -53,6 +56,7 @@ class UnifiedCompleter(Completer):
         text = document.text
         text_before_cursor = document.text_before_cursor
 
+        # @ mention: complete document ids
         if "@" in text_before_cursor:
             last_at_pos = text_before_cursor.rfind("@")
             prefix = text_before_cursor[last_at_pos + 1 :]
@@ -70,6 +74,7 @@ class UnifiedCompleter(Completer):
         if text.startswith("/"):
             parts = text[1:].split()
 
+            # Still typing the command name: complete /commands
             if len(parts) <= 1 and not text.endswith(" "):
                 cmd_prefix = parts[0] if parts else ""
 
@@ -83,6 +88,7 @@ class UnifiedCompleter(Completer):
                         )
                 return
 
+            # Command typed plus a space: suggest document ids
             if len(parts) == 1 and text.endswith(" "):
                 cmd = parts[0]
 
@@ -110,6 +116,7 @@ class UnifiedCompleter(Completer):
                 return
 
 
+# Interactive prompt loop with completion and key bindings
 class CliApp:
     def __init__(self, agent: CliChat):
         self.agent = agent
@@ -122,6 +129,7 @@ class CliApp:
 
         self.kb = KeyBindings()
 
+        # Typing / at the start opens the command menu
         @self.kb.add("/")
         def _(event):
             buffer = event.app.current_buffer
@@ -131,6 +139,7 @@ class CliApp:
             else:
                 buffer.insert_text("/")
 
+        # Typing @ opens the document menu
         @self.kb.add("@")
         def _(event):
             buffer = event.app.current_buffer
@@ -138,6 +147,7 @@ class CliApp:
             if buffer.document.is_cursor_at_the_end:
                 buffer.start_completion(select_first=False)
 
+        # After "/command ", open the document menu
         @self.kb.add(" ")
         def _(event):
             buffer = event.app.current_buffer
@@ -176,6 +186,7 @@ class CliApp:
             auto_suggest=self.command_autosuggester,
         )
 
+    # Load document ids and prompts from the server for completion
     async def initialize(self):
         await self.refresh_resources()
         await self.refresh_prompts()
@@ -196,6 +207,7 @@ class CliApp:
         except Exception as e:
             print(f"Error refreshing prompts: {e}")
 
+    # Read input, send it to the chat and print the reply until Ctrl+C
     async def run(self):
         while True:
             try:

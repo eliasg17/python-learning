@@ -1,11 +1,16 @@
+# MCP client: connects to an MCP server over stdio and lists/calls its tools.
+# Note: in the real world you build either an MCP client or an MCP server, not both.
+# The client connects to existing MCP servers and uses their tools, resources and prompts.
 import sys
 import asyncio
+import json
 from typing import Optional, Any
 from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
 
+# Thin wrapper around an MCP ClientSession for one stdio server
 class MCPClient:
     def __init__(
         self,
@@ -17,8 +22,10 @@ class MCPClient:
         self._args = args
         self._env = env
         self._session: Optional[ClientSession] = None
+        # Keeps the transport and session open until cleanup()
         self._exit_stack: AsyncExitStack = AsyncExitStack()
 
+    # Spawn the server process, open the session and handshake
     async def connect(self):
         server_params = StdioServerParameters(
             command=self._command,
@@ -34,6 +41,7 @@ class MCPClient:
         )
         await self._session.initialize()
 
+    # Return the live session or fail if connect() wasn't called
     def session(self) -> ClientSession:
         if self._session is None:
             raise ConnectionError(
@@ -43,30 +51,41 @@ class MCPClient:
 
     async def list_tools(self) -> list[types.Tool]:
         # TODO: Return a list of tools defined by the MCP server
-        return []
+        result = await self.session().list_tools()
+        return result.tools
 
     async def call_tool(
         self, tool_name: str, tool_input: dict
     ) -> types.CallToolResult | None:
         # TODO: Call a particular tool and return the result
-        return None
+        return await self.session().call_tool(tool_name, tool_input)
 
     async def list_prompts(self) -> list[types.Prompt]:
         # TODO: Return a list of prompts defined by the MCP server
-        return []
+        result = await self.session().list_prompts()
+        return result.prompts
 
     async def get_prompt(self, prompt_name, args: dict[str, str]):
         # TODO: Get a particular prompt defined by the MCP server
-        return []
+        result = await self.session().get_prompt(prompt_name, args)
+        return result.messages
 
     async def read_resource(self, uri: str) -> Any:
         # TODO: Read a resource, parse the contents and return it
-        return []
+        result = await self.session().read_resource(uri)
+        resource = result.contents[0]
 
+        if isinstance(resource, types.TextResourceContents):
+            if resource.mime_type == "application/json":
+                return json.loads(resource.text)
+            return resource.text
+
+    # Close the session and the server process
     async def cleanup(self):
         await self._exit_stack.aclose()
         self._session = None
 
+    # Allow `async with MCPClient(...)` to connect and clean up automatically
     async def __aenter__(self):
         await self.connect()
         return self
@@ -82,7 +101,8 @@ async def main():
         command="uv",
         args=["run", "mcp_server.py"],
     ) as _client:
-        pass
+        result = await _client.list_tools()
+        print(result)
 
 
 if __name__ == "__main__":
